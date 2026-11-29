@@ -13,7 +13,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { dotLabel, ccSwitchUpsert, ccSwitchInstalled } = require('./ccswitch');
-const { resolveTheme, iconFrames, renderUsage } = require('./theme');
+const { resolveTheme, iconFrames, renderUsage, parseUtilization, swarmRank } = require('./theme');
 
 const CACHE_FILE = 'vscode-claude-status-cache.json';
 const CREDS_FILE = '.credentials.json';
@@ -89,10 +89,6 @@ function credMtime(dir) {
   try { return fs.statSync(path.join(dir, CREDS_FILE)).mtimeMs; } catch (e) { return 0; }
 }
 
-const norm01 = (x) => {
-  const n = parseFloat(x);
-  return isNaN(n) ? null : n > 1 ? n / 100 : n;   // header may be percent (0..100) or fraction
-};
 const toEpochSec = (x) => {
   if (x == null) return null;
   const n = Number(x);
@@ -137,8 +133,8 @@ function fetchUsageViaApi(dir) {
           const u7 = h['anthropic-ratelimit-unified-7d-utilization'];
           if (u5 == null && u7 == null) return reject(new Error('http-' + res.statusCode));
           resolve({
-            utilization5h: norm01(u5),
-            utilization7d: norm01(u7),
+            utilization5h: parseUtilization(u5),
+            utilization7d: parseUtilization(u7),
             reset5hAt: toEpochSec(h['anthropic-ratelimit-unified-5h-reset']),
             reset7dAt: toEpochSec(h['anthropic-ratelimit-unified-7d-reset']),
             limitStatus: h['anthropic-ratelimit-unified-5h-status'] || 'allowed',
@@ -165,6 +161,9 @@ function colorFor(util, warnAt, critAt) {
   if (util >= warnAt) return new vscode.ThemeColor('charts.yellow');
   return new vscode.ThemeColor('charts.green');
 }
+
+const SWARM_LEVEL = { best: 'ok', ok: 'warn', avoid: 'crit' };
+const SWARM_LABEL = { best: '🟢 **Next swarm pick**', ok: '🟡 Backup', avoid: '🔴 Keep off' };
 
 const LEVEL_COLOR = {
   ok: new vscode.ThemeColor('charts.green'),
@@ -336,6 +335,8 @@ class Bar {
       critAt: c.get('critAt', 0.9),
       barLen: c.get('progressBarLength', 8),
       show7d: c.get('show7d', true),
+      colorBy: c.get('colorBy', 'selection'),
+      swarmBuffer: c.get('swarmBuffer', 0.1),
       ...(() => {
         const look = resolveTheme({
           theme: c.get('theme', 'default'),
@@ -603,13 +604,14 @@ class Bar {
   }
 
   refresh(force) {
-    const { accounts, warnAt, critAt, show7d, barLen, showChar, frames, look, apiFallback, apiMinInterval } = this.config();
+    const { accounts, warnAt, critAt, show7d, barLen, showChar, frames, look, apiFallback, apiMinInterval, colorBy, swarmBuffer } = this.config();
     this.showChar = showChar;
     this.frames = frames;
     if (accounts.length !== this.items.length) this.rebuild();
     const deco = (b) =>
       (showChar && this.frames.length ? this.frames[this.animFrame % this.frames.length] + ' ' : '') + b;
     const snap = [];
+    const tips = new Map(); // idx → { md, footer } so the swarm-pick line can be added after ranking
 
     accounts.forEach((acc, idx) => {
       const item = this.items[idx];
@@ -703,15 +705,35 @@ class Bar {
       md.appendMarkdown(row('7d', p7, u7, data.reset7dAt));
       if (blocked) md.appendMarkdown(`\n\n⚠ limit status: \`${data.limitStatus}\``);
       const src = source === 'api' ? 'via API' : 'via cache';
-      md.appendMarkdown(`\n\n_${src}${updatedAt ? ' · updated ' + new Date(updatedAt).toLocaleTimeString() : ''}_`);
-      md.appendMarkdown(`\n\n_Left-click → refresh_\n\n${this.menuLinks(idx)}`);
+      const footer = `\n\n_${src}${updatedAt ? ' · updated ' + new Date(updatedAt).toLocaleTimeString() : ''}_`
+        + `\n\n_Left-click → refresh_\n\n${this.menuLinks(idx)}`;
+      tips.set(idx, { md, footer });
       item.tooltip = md;
       item.show();
       snap.push({
-        idx, label, dir, p5, p7, blocked, source,
+        idx, label, dir, u5, u7, p5, p7, blocked, source,
         status: data.limitStatus, reset5hAt: data.reset5hAt, reset7dAt: data.reset7dAt, updatedAt,
       });
     });
+
+    // Swarm pick: recolor every profile by where the next agent swarm should run
+    // (see swarmRank in theme.js), and say why in the hover.
+    const ranks = colorBy === 'selection'
+      ? swarmRank(snap.filter((s) => !s.none), { buffer: swarmBuffer })
+      : new Map();
+    for (const [idx, { md, footer }] of tips) {
+      const r = ranks.get(idx);
+      const item = this.items[idx];
+      if (r && item) {
+        item.color = LEVEL_COLOR[SWARM_LEVEL[r.tier]];
+        item.backgroundColor = undefined;
+        md.appendMarkdown(`\n\n${SWARM_LABEL[r.tier]} — ${r.reason}`);
+        const s = snap.find((x) => x.idx === idx);
+        if (s) s.swarm = r.tier;
+      }
+      md.appendMarkdown(footer);
+      if (item) item.tooltip = md;
+    }
 
     this._snap = snap;
     this.updateDashboard();

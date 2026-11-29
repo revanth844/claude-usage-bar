@@ -6,7 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **A rate-limited account showed ~1% usage.** Once a limit is hit, the API reports utilization above 1 (e.g. `anthropic-ratelimit-unified-5h-utilization: 1.05`). The parser treated any value over 1 as a percent and divided it by 100, so 105% showed as 1% (green). The header is always a fraction, so it is now read as one and capped at 100%: an exhausted window shows 100%, a full bar, and red.
+
 ### Added
+- **Swarm-pick text color** (`claudeMultiUsage.colorBy`, default `selection`). Each profile's status bar text color now shows where to run the next agent swarm. 🟢 Green is the single best pick: within the buffer, with the soonest weekly reset, and with more free 5h capacity breaking near-ties (resets within 6h). 🟡 Yellow is a usable backup. 🔴 Red means keep off: rate-limited, or 5h/weekly usage at or above `1 − claudeMultiUsage.swarmBuffer` (default 10% buffer). The hover gives the reason. `colorBy: "usage"` restores the previous usage-level colors.
 - **Status bar themes** (`claudeMultiUsage.theme`): `default` (the original progress bar), `compact` (a pie glyph ○ ◔ ◑ ◕ ● per 5h/weekly window), and `micro` (`.claude 🟢🟡 $(clock)$(clock)`: an emoji dot per 5h/weekly window colored by usage, then two clocks that stay the normal text color until a window hits its limit and then turn green/yellow/red by time-to-reset — ≤ 25% of the window left, ≤ 60%, otherwise; hover for details).
 - **`claudeMultiUsage.icon`** — choose the icon before each account: quokka, sparkle, pulse, robot, dashboard, or none (`auto` = the theme's choice).
 - **`claudeMultiUsage.usageStyle`** — draw usage as `progressBar`, `pieChart`, or `dot` (two dots + two clocks), overriding the theme (`auto` = the theme's choice).

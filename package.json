@@ -62,6 +62,18 @@
           "type": "number", "default": 0.9, "minimum": 0, "maximum": 1,
           "description": "Turn red at or above this utilization"
         },
+        "claudeMultiUsage.colorBy": {
+          "type": "string", "enum": ["selection", "usage"], "default": "selection",
+          "enumDescriptions": [
+            "Color says which profile to run the next agent swarm on: green = next pick (soonest weekly reset with headroom), yellow = usable backup, red = keep off (inside the buffer or rate-limited)",
+            "Color reflects usage level (warnAt / critAt), the original behavior"
+          ],
+          "description": "What the status bar text color means"
+        },
+        "claudeMultiUsage.swarmBuffer": {
+          "type": "number", "default": 0.1, "minimum": 0, "maximum": 0.9,
+          "description": "Headroom to keep on every profile when colorBy is \"selection\": a profile turns red once its 5h or weekly usage reaches 1 - swarmBuffer (default 10% buffer → red at 90%)"
+        },
         "claudeMultiUsage.show7d": {
           "type": "boolean", "default": true,
           "description": "Also show the 7-day (weekly) % in the status bar label"

@@ -45,6 +45,14 @@ function iconFrames(icon) {
   return [ICONS[icon] || ICONS.sparkle];
 }
 
+/** Parse an `anthropic-ratelimit-unified-*-utilization` header (a fraction: 0.43 = 43%).
+ *  It goes ABOVE 1 once the limit is hit (e.g. "1.05"), so never treat >1 as a percent;
+ *  cap it at 1 — "105% of the limit" isn't meaningful, the limit status says it's hit. */
+function parseUtilization(x) {
+  const n = parseFloat(x);
+  return isNaN(n) ? null : Math.min(1, Math.max(0, n));
+}
+
 const clamp01 = (p) => Math.max(0, Math.min(1, typeof p === 'number' && !isNaN(p) ? p : 0));
 
 /** 0..1 → whole-cell progress bar ("██████▒▒"). */
@@ -100,6 +108,48 @@ function resetTint(u, nowMs) {
   return inReset.reduce((a, b) => (a && RANK[a] >= RANK[b] ? a : b), null);
 }
 
+/** Which profile should the next agent swarm run on?
+ *  accts = [{ idx, u5, u7, blocked, reset5hAt, reset7dAt }]; returns Map idx → { tier, reason }
+ *  with tier 'best' (one profile: the next pick), 'ok' (usable backup) or 'avoid'.
+ *   1. Keep a buffer: a profile is eligible only while BOTH 5h and weekly usage are below
+ *      1 - buffer (a window whose reset time has passed counts as 0%).
+ *   2. Spend the weekly limit that expires first: rank by soonest weekly reset, since its
+ *      unused capacity is lost soonest.
+ *   3. Best use of 5h: weekly resets within TIE_MS of each other tie → more 5h headroom wins. */
+const TIE_MS = 6 * 3600 * 1000;
+function swarmRank(accts, { buffer = 0.1, now = Date.now() } = {}) {
+  const cap = 1 - buffer;
+  const live = (u, reset) => (reset && now >= reset * 1000 ? 0 : typeof u === 'number' ? u : null);
+  const out = new Map();
+  const eligible = [];
+  for (const a of accts) {
+    const u5 = live(a.u5, a.reset5hAt);
+    const u7 = live(a.u7, a.reset7dAt);
+    const blocked = a.blocked && !(a.reset5hAt && now >= a.reset5hAt * 1000);
+    if (u5 == null && u7 == null) continue; // unknown → no opinion
+    if (blocked) { out.set(a.idx, { tier: 'avoid', reason: 'rate-limited' }); continue; }
+    if ((u5 ?? 0) >= cap) { out.set(a.idx, { tier: 'avoid', reason: `5h within the ${Math.round(buffer * 100)}% buffer` }); continue; }
+    if ((u7 ?? 0) >= cap) { out.set(a.idx, { tier: 'avoid', reason: `weekly within the ${Math.round(buffer * 100)}% buffer` }); continue; }
+    const r7 = a.reset7dAt && a.reset7dAt * 1000 > now ? a.reset7dAt * 1000 : Infinity;
+    eligible.push({ idx: a.idx, h5: cap - (u5 ?? 0), h7: cap - (u7 ?? 0), r7 });
+  }
+  // Sort by weekly reset, group resets within TIE_MS of a group's first one, then order
+  // each group by 5h headroom (a transitive two-key sort, unlike a pairwise tolerance).
+  eligible.sort((x, y) => x.r7 - y.r7 || x.idx - y.idx);
+  let start = null, group = -1;
+  for (const e of eligible) {
+    if (start === null || (e.r7 !== start && e.r7 - start > TIE_MS)) { start = e.r7; group++; }
+    e.group = group;
+  }
+  eligible.sort((x, y) => x.group - y.group || y.h5 - x.h5 || x.idx - y.idx);
+  eligible.forEach((e, i) => {
+    const wk = e.r7 === Infinity ? 'weekly reset unknown' : `weekly resets in ${remain(e.r7 / 1000, now)}`;
+    const reason = `${Math.round(e.h5 * 100)}% 5h · ${Math.round(e.h7 * 100)}% weekly usable before buffer; ${wk}`;
+    out.set(e.idx, { tier: i === 0 ? 'best' : 'ok', reason });
+  });
+  return out;
+}
+
 /** Status-bar body text (without the icon), the usage level, and — for the dot style —
  *  the clock tint. u = { u5, u7, p5, p7, blocked, reset5hAt, reset7dAt }. */
 function renderUsage(label, u, opts) {
@@ -133,5 +183,5 @@ function renderUsage(label, u, opts) {
 
 module.exports = {
   THEMES, ICONS, resolveTheme, iconFrames, bar, pie, remain,
-  usageLevel, dot, clockLevel, resetTint, renderUsage,
+  usageLevel, dot, clockLevel, resetTint, renderUsage, parseUtilization, swarmRank,
 };

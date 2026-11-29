@@ -88,14 +88,23 @@ your configured pricing.
   // labels are free text — name them whatever you like
 ],
 "claudeMultiUsage.refreshIntervalSeconds": 30,
-"claudeMultiUsage.warnAt": 0.5,                // yellow threshold
-"claudeMultiUsage.critAt": 0.9,                // red threshold
+"claudeMultiUsage.colorBy": "selection",       // text color = next agent-swarm pick (or "usage")
+"claudeMultiUsage.swarmBuffer": 0.1,           // headroom kept on every profile (selection mode)
+"claudeMultiUsage.warnAt": 0.5,                // yellow threshold (usage mode / bars / dots)
+"claudeMultiUsage.critAt": 0.9,                // red threshold (usage mode / bars / dots)
 "claudeMultiUsage.show7d": true,
 "claudeMultiUsage.fetchUsageViaApi": true,     // usage for cache-less accounts
 "claudeMultiUsage.apiMinIntervalSeconds": 300, // min 5 min between API fetches
 "claudeMultiUsage.pricing.inputPerMillion": 3, // cost-estimate rates (USD / 1M)
 "claudeMultiUsage.clickAction": "refresh"      // refresh | dashboard | launch | openCache
 ```
+
+**Swarm pick colors** (`colorBy: "selection"`, the default): the label's text color says
+which profile to run the next agent swarm on. 🟢 green = next pick, 🟡 yellow = usable backup,
+🔴 red = keep off. A profile is eligible only while both its 5h and its weekly usage stay below
+`1 − swarmBuffer`, so every profile keeps a buffer. Among eligible profiles, the soonest weekly
+reset wins (that weekly capacity is lost first). When weekly resets are within 6h of each other,
+the one with more free 5h capacity wins. Hover over a profile to see why it got its color.
 
 `dir` expands `~`, `%USERPROFILE%`, `${env:VAR}`. Auto-detect runs only when the list is
 empty. **Left-click** runs `clickAction`; the hover tooltip has **Dashboard · Terminal ·

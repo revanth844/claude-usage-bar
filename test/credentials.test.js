@@ -108,5 +108,34 @@ platform = 'linux';
 keychain.set(svcFor(work), json('tok-A'));
 ok(readToken(work).token === null && calls.length === 0, 'non-macOS never calls security');
 
+// readAccount: login email from oauthAccount in .claude.json
+{
+  const { readAccount, _accountCache } = creds;
+  const prof = (o) => JSON.stringify({ numStartups: 3, oauthAccount: o });
+  _accountCache.clear();
+  ok(readAccount(work) === null, 'no .claude.json -> null');
+  fs.writeFileSync(path.join(work, '.claude.json'), prof({ emailAddress: 'a_b@x.io', displayName: 'A' }));
+  const a = readAccount(work);
+  ok(a && a.email === 'a_b@x.io' && a.name === 'A', 'custom dir reads <dir>/.claude.json');
+  ok(readAccount(work + '/').email === 'a_b@x.io', 'trailing slash ignored');
+  fs.mkdirSync(def, { recursive: true });
+  ok(readAccount(def) === null, 'default dir with no profile -> null');
+  fs.writeFileSync(path.join(home, '.claude.json'), prof({ emailAddress: 'home@x.io' }));
+  ok(readAccount(def).email === 'home@x.io', 'default ~/.claude falls back to ~/.claude.json');
+  ok(readAccount(work).email === 'a_b@x.io', 'custom dir does not use ~/.claude.json');
+  fs.writeFileSync(path.join(def, '.claude.json'), prof({ emailAddress: 'inner@x.io' }));
+  ok(readAccount(def).email === 'inner@x.io', '<dir>/.claude.json wins for the default dir');
+  fs.writeFileSync(path.join(work, '.claude.json'), prof({ fullName: 'Full Only' }));
+  fs.utimesSync(path.join(work, '.claude.json'), new Date(), new Date(Date.now() + 5000));
+  const b = readAccount(work);
+  ok(b && b.email === null && b.name === 'Full Only', 'no email -> name fallback, re-read on mtime change');
+  fs.writeFileSync(path.join(work, '.claude.json'), '{ not json');
+  fs.utimesSync(path.join(work, '.claude.json'), new Date(), new Date(Date.now() + 10000));
+  ok(readAccount(work) === null, 'corrupt .claude.json -> null, no throw');
+  fs.writeFileSync(path.join(work, '.claude.json'), prof(undefined));
+  fs.utimesSync(path.join(work, '.claude.json'), new Date(), new Date(Date.now() + 15000));
+  ok(readAccount(work) === null, 'logged out (no oauthAccount) -> null');
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${n} checks`);

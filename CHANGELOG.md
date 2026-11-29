@@ -9,6 +9,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 - **macOS: usage was blank for every terminal-login account.** On macOS Claude Code stores its OAuth token in the login Keychain, not in `<config dir>/.credentials.json`, so the API fallback found no token and showed `—`. The token is now read from the Keychain (`Claude Code-credentials-<sha256(config dir)[:8]>`, or `Claude Code-credentials` for the default `~/.claude`) via the system `security` tool when no `.credentials.json` exists. Reads are cached for 60 s, a 401 drops the cache so a refreshed token is picked up, and a re-login is still detected (by a token fingerprint, never the token itself). Linux/Windows behavior is unchanged.
 
+### Added
+- **Account login on hover.** Each account's tooltip now shows its login email (`Login: you@example.com`), read from `oauthAccount` in `<config dir>/.claude.json` (or `~/.claude.json` for the default `~/.claude`); falls back to the display name when no email is stored, and is omitted when logged out. Read is cached by file mtime.
+
 ## [0.7.2] — 2026-06-21
 
 ### Changed

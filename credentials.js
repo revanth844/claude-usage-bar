@@ -102,6 +102,40 @@ function credStamp(dir) {
     : 0;
 }
 
+const _accountCache = new Map(); // file -> { mtimeMs, account }
+
+/** Files that may hold the account profile for a config dir, most specific first.
+ *  With CLAUDE_CONFIG_DIR set Claude Code writes <dir>/.claude.json; the default
+ *  ~/.claude keeps it one level up at ~/.claude.json. */
+function accountFiles(dir) {
+  const abs = stripTrailingSep(path.resolve(dir));
+  const out = [path.join(abs, '.claude.json')];
+  if (abs === stripTrailingSep(path.join(env.homedir(), '.claude'))) out.push(path.join(env.homedir(), '.claude.json'));
+  return out;
+}
+
+/** { email, name } of the logged-in account for a config dir (from oauthAccount in
+ *  .claude.json), or null when unknown. Cached per file by mtime — the file is large
+ *  and the status bar asks on every refresh. */
+function readAccount(dir) {
+  for (const file of accountFiles(dir)) {
+    let st;
+    try { st = fs.statSync(file); } catch (e) { continue; }
+    const hit = _accountCache.get(file);
+    if (hit && hit.mtimeMs === st.mtimeMs) { if (hit.account) return hit.account; continue; }
+    let account = null;
+    try {
+      const o = JSON.parse(fs.readFileSync(file, 'utf8')).oauthAccount || {};
+      const email = o.emailAddress || null;
+      const name = o.displayName || o.fullName || null;
+      if (email || name) account = { email, name };
+    } catch (e) { /* unreadable / mid-write — treat as unknown */ }
+    _accountCache.set(file, { mtimeMs: st.mtimeMs, account });
+    if (account) return account;
+  }
+  return null;
+}
+
 /** Drop the cached Keychain read for a dir (e.g. after a 401) so the next read is fresh. */
 function invalidateCreds(dir) {
   _keychainCache.delete(dir);
@@ -113,6 +147,8 @@ module.exports = {
   credStamp,
   invalidateCreds,
   keychainServices,
+  readAccount,
+  _accountCache,
   _env: env,
   _keychainCache,
 };

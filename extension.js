@@ -14,7 +14,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { dotLabel, ccSwitchUpsert, ccSwitchInstalled } = require('./ccswitch');
-const { CREDS_FILE, readToken, credStamp, invalidateCreds } = require('./credentials');
+const { CREDS_FILE, readToken, credStamp, invalidateCreds, readAccount } = require('./credentials');
 
 const CACHE_FILE = 'vscode-claude-status-cache.json';
 const CFG = 'claudeMultiUsage';
@@ -621,6 +621,7 @@ class Bar {
         const md = new vscode.MarkdownString();
         md.isTrusted = true;
         md.appendMarkdown(`**${label}** · no usage yet\n\n`);
+        this.appendAccount(md, dir);
         if (apiFallback && hasCreds) {
           md.appendMarkdown(slot && slot.error
             ? `API fetch failed: \`${slot.error}\` (token may be expired — log in again).\n\n`
@@ -681,6 +682,7 @@ class Bar {
       md.isTrusted = true;
       md.supportHtml = true; // colored █ bars render at a uniform height
       md.appendMarkdown(`**${label}** — Claude usage\n\n`);
+      this.appendAccount(md, dir);
       const row = (lab, p, b, reset) =>
         `${lab} ${barHtml(b, barLen, warnAt, critAt)} ${(p ?? '?')}%<br>`
         + `&nbsp;&nbsp;&nbsp;resets at ${resetAt(reset)} · time until reset ${remain(reset)}<br>`;
@@ -700,6 +702,16 @@ class Bar {
 
     this._snap = snap;
     this.updateDashboard();
+  }
+
+  /** Tooltip line with the account's login email (or display name), if known. */
+  appendAccount(md, dir) {
+    const a = readAccount(dir);
+    const who = a && (a.email || a.name);
+    if (!who) return;
+    md.appendMarkdown('Login: ');
+    md.appendText(who); // escaped: emails may contain _ or *
+    md.appendMarkdown('\n\n');
   }
 
   /** Clickable command links for the hover tooltip (a stand-in for a right-click menu). */
